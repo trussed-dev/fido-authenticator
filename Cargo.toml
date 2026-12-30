@@ -84,7 +84,7 @@ features = ["chunked", "dispatch"]
 opt-level = 2
 
 [patch.crates-io]
-cosey = { path = "../cosey" }
-trussed = {path = "../trussed" }
-trussed-core = {path = "../trussed/core" }
-ctap-types = { path = "../ctap-types" }
+cosey =  { git = "https://github.com/AdityaMitra5102/cosey.git", branch = "p384" }
+trussed = { git = "https://github.com/AdityaMitra5102/trussed.git", branch = "p384" }
+trussed-core = { git = "https://github.com/AdityaMitra5102/trussed.git", branch = "p384" }
+ctap-types =  { git = "https://github.com/AdityaMitra5102/ctap-types.git", branch = "p384" }
