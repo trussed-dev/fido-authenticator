@@ -110,10 +110,13 @@ fn test_es384_get_info() {
         let algorithms = reply.algorithms.unwrap();
 
         for alg in [-7, -8, -35] {
-            assert!(algorithms.iter().any(|entry| {
-                entry.get("alg") == Some(&Value::from(alg))
-                    && entry.get("type") == Some(&Value::from("public-key"))
-            }), "missing algorithm {alg}");
+            assert!(
+                algorithms.iter().any(|entry| {
+                    entry.get("alg") == Some(&Value::from(alg))
+                        && entry.get("type") == Some(&Value::from("public-key"))
+                }),
+                "missing algorithm {alg}"
+            );
         }
     });
 }
@@ -970,8 +973,7 @@ fn test_es384_credential() {
                     vec![PubKeyCredParam::new("public-key", -35)],
                 );
 
-                request.options =
-                    Some(MakeCredentialOptions::default().rk(rk));
+                request.options = Some(MakeCredentialOptions::default().rk(rk));
 
                 let response = device.exec(request).unwrap();
 
@@ -981,16 +983,13 @@ fn test_es384_credential() {
 
                 assert!(credential.id.len() <= 255);
 
-                let mut request =
-                    GetAssertion::new(rp_id, client_data_hash);
+                let mut request = GetAssertion::new(rp_id, client_data_hash);
 
                 if !rk {
-                    request.allow_list = Some(vec![
-                        PubKeyCredDescriptor::new(
-                            "public-key",
-                            credential.id.clone(),
-                        ),
-                    ]);
+                    request.allow_list = Some(vec![PubKeyCredDescriptor::new(
+                        "public-key",
+                        credential.id.clone(),
+                    )]);
                 }
 
                 let response = device.exec(request).unwrap();

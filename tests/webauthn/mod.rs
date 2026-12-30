@@ -997,28 +997,21 @@ impl CredentialData {
                 assert_eq!(x.len(), 32);
                 assert_eq!(y.len(), 32);
 
-                let encoded = p256::EncodedPoint::from_affine_coordinates(
-                    x.into(), y.into(), false,
-                );
-                let public_key =
-                    VerifyingKey::from_encoded_point(&encoded).unwrap();
-                let signature =
-                    DerSignature::from_bytes(signature).unwrap();
+                let encoded =
+                    p256::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
+                let public_key = VerifyingKey::from_encoded_point(&encoded).unwrap();
+                let signature = DerSignature::from_bytes(signature).unwrap();
                 public_key.verify(&message, &signature).unwrap();
             }
-           -35 => {
+            -35 => {
                 assert_eq!(crv, &Value::from(2));
                 assert_eq!(x.len(), 48);
                 assert_eq!(y.len(), 48);
 
-                let encoded = p384::EncodedPoint::from_affine_coordinates(
-                    x.into(), y.into(), false,
-                );
-                let public_key =
-                    p384::ecdsa::VerifyingKey::from_encoded_point(&encoded)
-                        .unwrap();
-                let signature =
-                    p384::ecdsa::DerSignature::from_bytes(signature).unwrap();
+                let encoded =
+                    p384::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
+                let public_key = p384::ecdsa::VerifyingKey::from_encoded_point(&encoded).unwrap();
+                let signature = p384::ecdsa::DerSignature::from_bytes(signature).unwrap();
                 public_key.verify(&message, &signature).unwrap();
             }
             _ => panic!("unsupported signature algorithm: {alg:?}"),
