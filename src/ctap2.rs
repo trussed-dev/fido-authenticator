@@ -132,6 +132,9 @@ impl<UP: UserPresence, T: TrussedRequirements> Authenticator for crate::Authenti
             .push(KnownPublicKeyCredentialParameters::ES256)
             .unwrap();
         algorithms
+            .push(KnownPublicKeyCredentialParameters::ES384)
+            .unwrap();
+        algorithms
             .push(KnownPublicKeyCredentialParameters::EdDSA)
             .unwrap();
         let algorithms = FilteredPublicKeyCredentialParameters(algorithms);
@@ -283,6 +286,13 @@ impl<UP: UserPresence, T: TrussedRequirements> Authenticator for crate::Authenti
                     #[allow(clippy::collapsible_match)]
                     if algorithm.is_none() {
                         algorithm = Some(SigningAlgorithm::P256);
+                    }
+                }
+                KnownPublicKeyCredentialParameters::ES384 =>
+                {
+                    #[allow(clippy::collapsible_match)]
+                    if algorithm.is_none() {
+                        algorithm = Some(SigningAlgorithm::P384);
                     }
                 }
                 KnownPublicKeyCredentialParameters::EdDSA => {

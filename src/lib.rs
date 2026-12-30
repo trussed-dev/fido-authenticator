@@ -288,6 +288,7 @@ pub enum SigningAlgorithm {
     Ed25519 = -8,
     /// The NIST P-256 signature algorithm.
     P256 = -7,
+    P384 = -35,
 }
 
 impl SigningAlgorithm {
@@ -295,13 +296,14 @@ impl SigningAlgorithm {
         match self {
             Self::Ed25519 => Mechanism::Ed255,
             Self::P256 => Mechanism::P256,
+            Self::P384 => Mechanism::P384,
         }
     }
 
     pub fn signature_serialization(&self) -> SignatureSerialization {
         match self {
             Self::Ed25519 => SignatureSerialization::Raw,
-            Self::P256 => SignatureSerialization::Asn1Der,
+            Self::P256 | Self::P384 => SignatureSerialization::Asn1Der,
         }
     }
 
@@ -349,6 +351,7 @@ impl From<SigningAlgorithm> for i32 {
     fn from(alg: SigningAlgorithm) -> Self {
         match alg {
             SigningAlgorithm::P256 => -7,
+            SigningAlgorithm::P384 => -35,
             SigningAlgorithm::Ed25519 => -8,
         }
     }
@@ -360,6 +363,7 @@ impl TryFrom<i32> for SigningAlgorithm {
     fn try_from(alg: i32) -> Result<Self> {
         Ok(match alg {
             -7 => SigningAlgorithm::P256,
+            -35 => SigningAlgorithm::P384,
             -8 => SigningAlgorithm::Ed25519,
             _ => return Err(Error::UnsupportedAlgorithm),
         })
