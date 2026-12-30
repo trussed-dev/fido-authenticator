@@ -24,9 +24,5 @@ doc = false
 bench = false
 
 [patch.crates-io]
-# trussed = { git = "https://github.com/trussed-dev/trussed.git", rev = "b2492feada78ee17b936c99c13df480a4fc6d2f5" }
+trussed = { git = "https://github.com/trussed-dev/trussed.git", rev = "b2492feada78ee17b936c99c13df480a4fc6d2f5" }
 trussed-staging = { git = "https://github.com/trussed-dev/trussed-staging.git", tag = "v0.4.0" }
-cosey =  { git = "https://github.com/AdityaMitra5102/cosey.git", branch = "p384" }
-trussed = { git = "https://github.com/AdityaMitra5102/trussed.git", branch = "p384" }
-trussed-core = { git = "https://github.com/AdityaMitra5102/trussed.git", branch = "p384" }
-ctap-types =  { git = "https://github.com/AdityaMitra5102/ctap-types.git", branch = "p384" }
