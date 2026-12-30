@@ -981,16 +981,41 @@ impl CredentialData {
             .unwrap()
             .as_slice();
         assert_eq!(kty, &Value::from(2));
-        assert_eq!(alg, &Value::from(-7));
-        assert_eq!(crv, &Value::from(1));
+        //assert_eq!(alg, &Value::from(-7));
+        //assert_eq!(crv, &Value::from(1));
 
-        let encoded = p256::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
-        let public_key = VerifyingKey::from_encoded_point(&encoded).unwrap();
-        let signature = DerSignature::from_bytes(signature).unwrap();
+        //let encoded = p256::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
+        //let public_key = VerifyingKey::from_encoded_point(&encoded).unwrap();
+        //let signature = DerSignature::from_bytes(signature).unwrap();
         let mut message = Vec::new();
         message.extend_from_slice(&auth_data.bytes);
         message.extend_from_slice(client_data_hash);
-        public_key.verify(&message, &signature).unwrap();
+        //public_key.verify(&message, &signature).unwrap();
+        match alg.as_integer().unwrap().try_into().unwrap() {
+            -7i32 => {
+                assert_eq!(crv, &Value::from(1));
+                assert_eq!(x.len(), 32);
+                assert_eq!(y.len(), 32);
+
+                let encoded =
+                    p256::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
+                let public_key = VerifyingKey::from_encoded_point(&encoded).unwrap();
+                let signature = DerSignature::from_bytes(signature).unwrap();
+                public_key.verify(&message, &signature).unwrap();
+            }
+            -35 => {
+                assert_eq!(crv, &Value::from(2));
+                assert_eq!(x.len(), 48);
+                assert_eq!(y.len(), 48);
+
+                let encoded =
+                    p384::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
+                let public_key = p384::ecdsa::VerifyingKey::from_encoded_point(&encoded).unwrap();
+                let signature = p384::ecdsa::DerSignature::from_bytes(signature).unwrap();
+                public_key.verify(&message, &signature).unwrap();
+            }
+            _ => panic!("unsupported signature algorithm: {alg:?}"),
+        }
     }
 }
 
@@ -1053,6 +1078,7 @@ pub struct GetInfoReply {
     pub options: Option<BTreeMap<String, Value>>,
     pub pin_protocols: Option<Vec<u8>>,
     pub transports: Option<Vec<String>>,
+    pub algorithms: Option<Vec<BTreeMap<String, Value>>>,
     pub force_pin_change: Option<bool>,
     pub min_pin_length: Option<u32>,
     pub firmware_version: Option<usize>,
@@ -1073,6 +1099,8 @@ impl From<Value> for GetInfoReply {
             // 0x09: transports (CTAP 2.1)
             transports: map.remove(&9).map(|value| value.deserialized().unwrap()),
             // 0x0C: forcePINChange (CTAP 2.1)
+            algorithms: map.remove(&0x0a).map(|value| value.deserialized().unwrap()),
+            // 0x0A: Algorithms
             force_pin_change: map.remove(&0x0C).map(|value| value.deserialized().unwrap()),
             // 0x0D: minPINLength (CTAP 2.1)
             min_pin_length: map.remove(&0x0D).map(|value| value.deserialized().unwrap()),

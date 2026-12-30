@@ -405,6 +405,9 @@ where
             SigningAlgorithm::P256 => {
                 PublicKey::P256Key(cbor_smol::cbor_deserialize(&cose_public_key).unwrap())
             }
+            SigningAlgorithm::P384 => {
+                PublicKey::P384Key(cbor_smol::cbor_deserialize(&cose_public_key).unwrap())
+            }
             SigningAlgorithm::Ed25519 => {
                 PublicKey::Ed25519Key(cbor_smol::cbor_deserialize(&cose_public_key).unwrap())
             }

@@ -104,6 +104,24 @@ fn test_get_info() {
 }
 
 #[test]
+fn test_es384_get_info() {
+    virt::run_ctap2(|device| {
+        let reply = device.exec(GetInfo).unwrap();
+        let algorithms = reply.algorithms.unwrap();
+
+        for alg in [-7, -8, -35] {
+            assert!(
+                algorithms.iter().any(|entry| {
+                    entry.get("alg") == Some(&Value::from(alg))
+                        && entry.get("type") == Some(&Value::from("public-key"))
+                }),
+                "missing algorithm {alg}"
+            );
+        }
+    });
+}
+
+#[test]
 fn test_get_info_firmware_version_none() {
     let options = Options {
         firmware_version: None,
@@ -931,6 +949,60 @@ fn test_make_credential_pub_key_alg() {
                 attestation_formats_preference: Option<AttestationFormatsPreference>,
                 hmac_secret: bool,
             ],
+        }
+    }
+}
+
+#[test]
+fn test_es384_credential() {
+    for credential_id_version in CredentialIdVersion::iter_exhaustive() {
+        for rk in [false, true] {
+            let options = Options {
+                credential_id_version,
+                ..Default::default()
+            };
+
+            virt::run_ctap2_with_options(options, move |device| {
+                let rp_id = "example.com";
+                let client_data_hash = &[0x42; 32];
+
+                let mut request = MakeCredential::new(
+                    client_data_hash,
+                    Rp::new(rp_id),
+                    User::new(b"id123"),
+                    vec![PubKeyCredParam::new("public-key", -35)],
+                );
+
+                request.options = Some(MakeCredentialOptions::default().rk(rk));
+
+                let response = device.exec(request).unwrap();
+
+                assert!(response.auth_data.at_flag());
+
+                let credential = response.auth_data.credential.unwrap();
+
+                assert!(credential.id.len() <= 255);
+
+                let mut request = GetAssertion::new(rp_id, client_data_hash);
+
+                if !rk {
+                    request.allow_list = Some(vec![PubKeyCredDescriptor::new(
+                        "public-key",
+                        credential.id.clone(),
+                    )]);
+                }
+
+                let response = device.exec(request).unwrap();
+
+                assert_eq!(response.credential.id, credential.id);
+                assert!(response.signature.len() <= 104);
+
+                credential.verify_assertion(
+                    &response.auth_data,
+                    client_data_hash,
+                    &response.signature,
+                );
+            });
         }
     }
 }
