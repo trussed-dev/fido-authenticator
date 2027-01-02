@@ -2024,35 +2024,16 @@ impl<UP: UserPresence, T: TrussedRequirements> crate::Authenticator<UP, T> {
             return Err(Error::UnsupportedOption);
         }
 
-        // We derive credRandom as an hmac of the existing private key.
-        // UV is used as input data since credRandom should depend UV
-        // i.e. credRandom = HMAC(private_key, uv)
-        let cred_random = syscall!(self.trussed.derive_key(
-            Mechanism::HmacSha256,
-            private_key,
-            Some(Bytes::from(&[uv_performed as u8])),
-            StorageAttributes::new().set_persistence(Location::Volatile),
-        ))
-        .key;
-
-        // Every error path below must delete cred_random and (once
-        // allocated) shared_secret before returning, else volatile FS
+        // Every error path below must delete shared_secret before returning, else volatile FS
         // entries leak and starve the next shared_secret_impl call.
         let mut pin_protocol = self.pin_protocol(pin_protocol);
-        let shared_secret = match pin_protocol.shared_secret(&hmac_secret.key_agreement) {
-            Ok(s) => s,
-            Err(e) => {
-                syscall!(self.trussed.delete(cred_random));
-                return Err(e);
-            }
-        };
+        let shared_secret = pin_protocol.shared_secret(&hmac_secret.key_agreement)?;
         if let Err(e) = pin_protocol.verify_pin_auth(
             &shared_secret,
             &hmac_secret.salt_enc,
             &hmac_secret.salt_auth,
         ) {
             shared_secret.delete(&mut self.trussed);
-            syscall!(self.trussed.delete(cred_random));
             return Err(e);
         }
 
@@ -2060,16 +2041,32 @@ impl<UP: UserPresence, T: TrussedRequirements> crate::Authenticator<UP, T> {
             Some(s) => s,
             None => {
                 shared_secret.delete(&mut self.trussed);
-                syscall!(self.trussed.delete(cred_random));
                 return Err(Error::InvalidOption);
             }
         };
         if salts.len() != 32 && salts.len() != 64 {
             debug_now!("invalid hmac-secret salt length");
             shared_secret.delete(&mut self.trussed);
-            syscall!(self.trussed.delete(cred_random));
             return Err(Error::InvalidLength);
         }
+
+        // We derive credRandom as an hmac of the existing private key.
+        // UV is used as input data since credRandom should depend UV
+        // i.e. credRandom = HMAC(private_key, uv)
+        // This is done after deriving the shared secret to reduce the peak usage of the volatile
+        // storage.
+        let cred_random = match try_syscall!(self.trussed.derive_key(
+            Mechanism::HmacSha256,
+            private_key,
+            Some(Bytes::from(&[uv_performed as u8])),
+            StorageAttributes::new().set_persistence(Location::Volatile),
+        )) {
+            Ok(reply) => reply.key,
+            Err(_) => {
+                shared_secret.delete(&mut self.trussed);
+                return Err(Error::Other);
+            }
+        };
 
         let mut salt_output: Bytes<64> = Bytes::new();
         let output1 = syscall!(self.trussed.sign_hmacsha256(cred_random, &salts[0..32])).signature;
