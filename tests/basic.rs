@@ -1219,6 +1219,88 @@ fn test_get_assertion_error_does_not_leak_key() {
     });
 }
 
+/// The volatile storage is shared by all applications. This test makes sure that hmac-secret also
+/// works if another application already uses a part of it. The files are the keys that are stored
+/// by opcard with the SE050 backend on a Nitrokey 3 after using the signature and the
+/// authentication key.
+#[test]
+fn test_get_assertion_hmac_secret_small_vfs() {
+    let files = [
+        "opcard/sec/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "opcard/se050-bak/se050-core/sec/01a2b3c4d5e6f701",
+        "opcard/se050-bak/se050-core/sec/01a2b3c4d5e6f702",
+    ];
+    let options = Options {
+        small_vfs_files: Some(
+            files
+                .into_iter()
+                .map(|path| (path.try_into().unwrap(), vec![1; 120]))
+                .collect(),
+        ),
+        ..Default::default()
+    };
+    virt::run_ctap2_with_options(options, |device| {
+        let pin = b"123456";
+        let rp_id = "example.com";
+        let key_agreement_key = KeyAgreementKey::generate();
+        let shared_secret = get_shared_secret(&device, &key_agreement_key);
+        set_pin(&device, &key_agreement_key, &shared_secret, pin).unwrap();
+
+        let shared_secret = get_shared_secret(&device, &key_agreement_key);
+        let pin_token = get_pin_token(
+            &device,
+            &key_agreement_key,
+            &shared_secret,
+            pin,
+            0x01,
+            Some(rp_id.to_owned()),
+        )
+        .unwrap();
+
+        let client_data_hash = [0; 32];
+        let user = User::new(b"id123")
+            .name("john.doe")
+            .display_name("John Doe");
+        let pub_key_cred_params = vec![PubKeyCredParam::new("public-key", -7)];
+        let mut request =
+            MakeCredential::new(client_data_hash, Rp::new(rp_id), user, pub_key_cred_params);
+        request.pin_auth = Some(pin_token.authenticate(&client_data_hash));
+        request.pin_protocol = Some(2);
+        let credential = device.exec(request).unwrap().auth_data.credential.unwrap();
+
+        for _ in 0..5 {
+            let shared_secret = get_shared_secret(&device, &key_agreement_key);
+            get_pin_token(
+                &device,
+                &key_agreement_key,
+                &shared_secret,
+                pin,
+                0x02,
+                Some(rp_id.to_owned()),
+            )
+            .unwrap();
+
+            let salt_enc = shared_secret.encrypt(&[0xff; 32]);
+            let salt_auth = shared_secret.authenticate(&salt_enc);
+            let mut request = GetAssertion::new(rp_id, client_data_hash);
+            request.allow_list = Some(vec![PubKeyCredDescriptor::new(
+                "public-key",
+                credential.id.clone(),
+            )]);
+            request.extensions = Some(GetAssertionExtensionsInput {
+                hmac_secret: Some(HmacSecretInput {
+                    key_agreement: key_agreement_key.public_key(),
+                    salt_enc,
+                    salt_auth,
+                    pin_protocol: Some(2),
+                }),
+                ..Default::default()
+            });
+            device.exec(request).unwrap();
+        }
+    });
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct ExhaustiveMakeCredentialExtensionsInput {
     hmac_secret: Option<bool>,

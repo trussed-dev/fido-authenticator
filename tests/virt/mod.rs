@@ -20,7 +20,7 @@ use ctaphid::{
 };
 use ctaphid_dispatch::{Channel, Dispatch, Requester, DEFAULT_MESSAGE_SIZE};
 use fido_authenticator::{Authenticator, Config, Conforming, FirmwareVersion};
-use littlefs2::{object_safe::DynFilesystem, path, path::PathBuf};
+use littlefs2::{const_ram_storage, object_safe::DynFilesystem, path, path::PathBuf};
 use rand::{
     distributions::{Distribution, Uniform},
     RngCore as _,
@@ -45,6 +45,18 @@ const ATTESTATION_KEY: &[u8] = include_bytes!("../data/fido-key.trussed");
 
 static INIT_LOGGER: Once = Once::new();
 
+// The same geometry as the volatile storage of the Nitrokey 3 (8 KiB).
+const_ram_storage!(
+    name = SmallVolatileStorage,
+    erase_value = 0xff,
+    read_size = 16,
+    write_size = 256,
+    cache_size_ty = littlefs2::consts::U256,
+    block_size = 256,
+    block_count = 8192 / 256,
+    lookahead_size_ty = littlefs2::consts::U1,
+);
+
 pub fn run_ctaphid<F, T>(f: F) -> T
 where
     F: FnOnce(ctaphid::Device<Device>, UptimeOffset) -> T + Send,
@@ -66,6 +78,7 @@ where
     files.push((path!("fido/sec/00").into(), ATTESTATION_KEY.into()));
     with_client(
         &files,
+        options.small_vfs_files.as_deref(),
         options.user_presence,
         |client, uptime_offset| {
             let config = Config {
@@ -149,6 +162,9 @@ pub type InspectFsFn = Box<dyn Fn(&dyn DynFilesystem)>;
 
 pub struct Options {
     pub files: Vec<(PathBuf, Vec<u8>)>,
+    /// If set, use a small volatile filesystem that already contains the given files, e. g. to
+    /// simulate the keys stored by other applications.
+    pub small_vfs_files: Option<Vec<(PathBuf, Vec<u8>)>>,
     pub max_resident_credential_count: Option<u32>,
     pub nfc_transport: bool,
     pub ccid_transport: bool,
@@ -169,6 +185,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             files: Vec::new(),
+            small_vfs_files: None,
             max_resident_credential_count: None,
             nfc_transport: false,
             ccid_transport: false,
@@ -371,12 +388,22 @@ impl HidDevice for Device<'_> {
     }
 }
 
-fn with_client<F, F2, T>(files: &[(PathBuf, Vec<u8>)], user_presence: Level, f: F, inspect: F2) -> T
+fn with_client<F, F2, T>(
+    files: &[(PathBuf, Vec<u8>)],
+    small_vfs_files: Option<&[(PathBuf, Vec<u8>)]>,
+    user_presence: Level,
+    f: F,
+    inspect: F2,
+) -> T
 where
     F: FnOnce(Client, UptimeOffset) -> T,
     F2: FnOnce(&dyn DynFilesystem, &dyn DynFilesystem),
 {
-    virt::with_platform(StoreConfig::ram(), |mut platform| {
+    let mut store_config = StoreConfig::ram();
+    if small_vfs_files.is_some() {
+        store_config.volatile.storage = Box::new(SmallVolatileStorage::new());
+    }
+    virt::with_platform(store_config, |mut platform| {
         let uptime_offset = platform.user_interface().uptime_offset();
         let ui: Box<dyn UserInterface + Send + Sync + 'static> = Box::new(TestUI { user_presence });
         platform.user_interface().set_inner(ui);
@@ -396,6 +423,12 @@ where
                 ifs.create_dir_all(&dir).unwrap();
             }
             ifs.write(path, content).unwrap();
+        }
+        for (path, content) in small_vfs_files.unwrap_or_default() {
+            if let Some(dir) = path.parent() {
+                store.vfs().create_dir_all(&dir).unwrap();
+            }
+            store.vfs().write(path, content).unwrap();
         }
 
         let result = platform.run_client_with_backends(

@@ -396,6 +396,11 @@ impl<'a, T: CryptoClient + HkdfClient + HmacSha256 + ManagementClient + P256> Pi
     }
 
     fn shared_secret_impl(&mut self, peer_key: &EcdhEsHkdf256PublicKey) -> Option<SharedSecret> {
+        // Delete the old shared secret first to reduce the peak usage of the volatile storage.
+        if let Some(shared_secret) = self.state.shared_secret.take() {
+            shared_secret.delete(self.trussed);
+        }
+
         let mut serialized_peer_key = Message::new();
         cbor_smol::cbor_serialize_to(peer_key, &mut serialized_peer_key).ok()?;
         let peer_key = try_syscall!(self.trussed.deserialize_p256_key(
@@ -414,10 +419,6 @@ impl<'a, T: CryptoClient + HkdfClient + HmacSha256 + ManagementClient + P256> Pi
         ));
         syscall!(self.trussed.delete(peer_key));
         let pre_shared_secret = result.ok()?.shared_secret;
-
-        if let Some(shared_secret) = self.state.shared_secret.take() {
-            shared_secret.delete(self.trussed);
-        }
 
         let shared_secret = self.kdf(pre_shared_secret);
         syscall!(self.trussed.delete(pre_shared_secret));
@@ -470,10 +471,20 @@ impl<'a, T: CryptoClient + HkdfClient + HmacSha256 + ManagementClient + P256> Pi
 
         syscall!(self.trussed.delete(okm.0));
 
-        Some(SharedSecret::V2 {
-            hmac_key_id: hmac_key_id?,
-            aes_key_id: aes_key_id?,
-        })
+        match (hmac_key_id, aes_key_id) {
+            (Some(hmac_key_id), Some(aes_key_id)) => Some(SharedSecret::V2 {
+                hmac_key_id,
+                aes_key_id,
+            }),
+            (hmac_key_id, aes_key_id) => {
+                // If only one of the keys could be stored, e. g. because the volatile storage is
+                // full, it has to be deleted.  Otherwise it would be leaked until the next reboot.
+                for key_id in [hmac_key_id, aes_key_id].into_iter().flatten() {
+                    syscall!(self.trussed.delete(key_id));
+                }
+                None
+            }
+        }
     }
 }
 

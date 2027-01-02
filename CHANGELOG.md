@@ -6,7 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
--
+- Fix a memory leak in the volatile storage if the PIN protocol 2 shared secret cannot be stored.
+- Reduce the peak usage of the volatile storage when processing the `hmac-secret` extension.
 
 
 ## [v0.4.0](https://github.com/trussed-dev/fido-authenticator/releases/tag/v0.4.0) (2026-11-20)
